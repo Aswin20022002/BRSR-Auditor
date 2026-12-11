@@ -86,6 +86,8 @@ async function callGrok(model: string, o: CallOpts, useJsonMode = true): Promise
       ],
       ...(o.json && useJsonMode ? { response_format: { type: "json_object" } } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
+      // Groq counts the requested output size against its per-minute token limit, so ask for a realistic size.
+      ...(groq ? { max_tokens: Math.min(o.maxTokens, 7000) } : {}),
     }),
     signal: AbortSignal.timeout(Math.min(budget, 55_000)),
   });
@@ -205,4 +207,27 @@ export async function generate<T = unknown>(args: {
 export function errorStatus(e: unknown): number {
   if (e instanceof ProviderError) return e.status === 401 ? 502 : e.status === 429 ? 429 : e.status >= 400 && e.status < 600 ? (e.status === 503 ? 503 : 502) : 502;
   return 502;
+}
+
+
+/** Tiny test call to every model name, so a failing key or model can be diagnosed without exposing the key. */
+export async function probe(): Promise<Record<string, { model: string; ok: boolean; detail: string }[]>> {
+  const o: CallOpts = { system: "Reply with the JSON {\"ok\":true}", user: "ping", json: true, maxTokens: 50, deadline: Date.now() + 20_000 };
+  const out: Record<string, { model: string; ok: boolean; detail: string }[]> = {};
+  const keys = keysAvailable();
+  const jobs: Promise<void>[] = [];
+  for (const p of ["gemini", "grok"] as Provider[]) {
+    if (p === "gemini" ? !keys.gemini : !keys.grok) continue;
+    const label = p === "gemini" ? "gemini" : useGroq() ? "groq" : "grok";
+    out[label] = [];
+    for (const model of p === "gemini" ? geminiModels() : grokModels()) {
+      jobs.push(
+        (p === "gemini" ? callGemini(model, o) : callGrok(model, o))
+          .then(() => void out[label].push({ model, ok: true, detail: "works" }))
+          .catch((e) => void out[label].push({ model, ok: false, detail: e instanceof Error ? e.message.slice(0, 220) : "failed" })),
+      );
+    }
+  }
+  await Promise.all(jobs);
+  return out;
 }
