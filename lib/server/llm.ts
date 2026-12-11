@@ -178,6 +178,7 @@ export async function generate<T = unknown>(args: {
 
   const deadline = Date.now() + (args.budgetMs ?? 56_000);
   let lastErr: unknown = null;
+  const failures: string[] = [];
   for (const p of usable) {
     const opts: CallOpts = { system: args.system, user: args.user, json: args.json ?? true, maxTokens: args.maxTokens ?? 8192, deadline };
     try {
@@ -199,7 +200,13 @@ export async function generate<T = unknown>(args: {
       return { data: data as T, provider: p, model, fellBack: p !== args.prefer };
     } catch (e) {
       lastErr = e;
+      const name = p === "gemini" ? "Gemini" : useGroq() ? "Groq" : "Grok";
+      failures.push(`${name} failed: ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}`);
     }
+  }
+  if (failures.length > 1) {
+    const status = lastErr instanceof ProviderError ? lastErr.status : 502;
+    throw new ProviderError(failures.join(" | "), status, false);
   }
   throw lastErr instanceof Error ? lastErr : new Error("Model call failed");
 }
