@@ -137,7 +137,7 @@ export async function runAudit(doc: PdfDoc, hooks: Hooks): Promise<Audit> {
 
   const kpisPre = KPIS.map((d) => kpiMap.get(d.id) as KpiResult);
   const analysedCount = kpisPre.filter((k) => k.status !== "not_analysed").length;
-  if (analysedCount === 0) throw new Error("None of the AI calls succeeded. Open Settings to check the keys on the server, then try again.");
+  if (analysedCount === 0) throw new Error(`None of the AI calls succeeded. ${warnings[0] ?? ""} Open Settings to check the keys on the server, then try again.`.replace(/\s+/g, " "));
 
   // 1b. independent second read of the headline numbers
   step("crosscheck", "run");
